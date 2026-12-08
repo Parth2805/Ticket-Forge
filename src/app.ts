@@ -1,4 +1,5 @@
 import express, { Request, Response } from "express";
+import eventRoutes from "./modules/events/eventRoutes";
 
 /**
  * createApp builds the Express application WITHOUT opening a network port.
@@ -37,8 +38,13 @@ export function createApp() {
       name: "TicketForge API",
       version: "0.1.0",
       health: "/health",
+      events: "/events",
     });
   });
+
+  // Mount the Events resource (see src/modules/events/). Every route on that
+  // router is served under /events — e.g. GET /events and GET /events/:id.
+  app.use("/events", eventRoutes);
 
   // 404 handler for anything that matched no route above.
   // We always return JSON with a consistent error shape so API consumers

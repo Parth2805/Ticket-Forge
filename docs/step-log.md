@@ -37,3 +37,42 @@ ideas learned, and the files involved. One entry per step, in order.
 **Files**
 - `package.json`, `package-lock.json`, `tsconfig.json`, `.env.example`, `.prettierrc`, `.gitignore`, `README.md`
 - `src/app.ts`, `src/server.ts`
+
+---
+
+## Step 1 — REST fundamentals ✅
+
+**What was built**
+- First real resource: **`GET /events`** (list) and **`GET /events/:id`** (single).
+- New `src/modules/events/` module with a clean split:
+  - `eventTypes.ts` — the shared `Event` model + `EventStatus` type (one definition everyone uses).
+  - `eventRepository.ts` — an in-memory "database" exposing `listEvents()` / `getEventById()`. Routes never touch the data array directly.
+  - `eventRoutes.ts` — the HTTP layer: an Express `Router` with input validation + status codes.
+- `src/app.ts` now **mounts** the router: `app.use("/events", eventRoutes)`, and the `/` index lists `/events`.
+- Query-param filtering (`?status=`) with validation, and path-param parsing (`:id`).
+
+**How it was verified**
+- `npm run build` (tsc) — no errors.
+- Ran the compiled server and hit every endpoint:
+  - `GET /events` → **200** `{data: [3 events], count: 3}`
+  - `GET /events?status=on_sale` → **200** `{data: [1 event], count: 1}` (filtered)
+  - `GET /events?status=bogus` → **400** `{error:{code:"INVALID_STATUS", ...}}`
+  - `GET /events/1` → **200** `{data: {event id 1}}`
+  - `GET /events/abc` → **400** `{error:{code:"INVALID_ID", ...}}`
+  - `GET /events/999` → **404** `{error:{code:"EVENT_NOT_FOUND", ...}}`
+  - `GET /health` → **200** (still works)
+- Confirmed `Content-Type: application/json` on all responses; no server errors; no stray processes/ports after shutdown.
+
+**Key ideas**
+1. **REST = nouns + verbs.** Resources are nouns (`/events`); actions are HTTP verbs (`GET`, and later `POST`/`PUT`/`DELETE`). No verbs in the URL.
+2. **Status codes carry meaning.** `200` ok · `201` created · `204` no content · `400` bad input · `404` not found — the code tells the client *what kind* of result it got.
+3. **Consistent shapes.** Success → `{data, ...}`; error → `{error:{code, message}}`. Clients can rely on ONE structure everywhere.
+4. **Query vs path params.** `?status=` filters/searches (optional); `:id` selects ONE resource (required).
+5. **Layering: routes → repository → data.** The HTTP layer stays separate from the data layer, so in Step 2 we swap in-memory for Postgres without touching the routes.
+6. **Router.** `express.Router()` groups a resource's routes and mounts them under a prefix — clean, scalable, and independently testable.
+
+**Files**
+- `src/modules/events/eventTypes.ts` (new)
+- `src/modules/events/eventRepository.ts` (new)
+- `src/modules/events/eventRoutes.ts` (new)
+- `src/app.ts` (modified: import + mount + index)
