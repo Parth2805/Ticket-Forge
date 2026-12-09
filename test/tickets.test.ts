@@ -1,6 +1,14 @@
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import request from "supertest";
-import { app, createEvent, resetFixtures, validEmail } from "./helpers";
+import {
+  app,
+  createEvent,
+  resetFixtures,
+  validEmail,
+  createUser,
+  loginAs,
+  bearer,
+} from "./helpers";
 import { prisma } from "../src/lib/prisma";
 
 /**
@@ -16,11 +24,23 @@ describe("ticket reservation", () => {
     await resetFixtures();
   });
 
+  // Step 5: reservations require a valid session. One buyer is created for
+  // the whole file (random email → safe against parallel test files).
+  let buyerToken: string;
+  let buyerEmail: string;
+  beforeAll(async () => {
+    const { email, password } = await createUser();
+    const session = await loginAs(email, password);
+    buyerToken = session.accessToken;
+    buyerEmail = session.user.email;
+  });
+
   it("reserves a ticket for a buyer email and decrements availability (201)", async () => {
     const ev = await createEvent({ ticketsAvailable: 5 });
 
     const res = await request(app)
       .post(`/events/${ev.id}/tickets`)
+      .set("Authorization", bearer(buyerToken))
       .send({ buyerEmail: validEmail });
 
     expect(res.status).toBe(201);
@@ -29,17 +49,32 @@ describe("ticket reservation", () => {
     expect(res.body.data.event.ticketsAvailable).toBe(4); // 5 - 1
   });
 
-  it("reserves anonymously when no body is sent (201, null buyerEmail)", async () => {
+  it("attributes the ticket to the session user when no buyerEmail is sent (201)", async () => {
     const ev = await createEvent({ ticketsAvailable: 5 });
 
-    const res = await request(app).post(`/events/${ev.id}/tickets`);
+    const res = await request(app)
+      .post(`/events/${ev.id}/tickets`)
+      .set("Authorization", bearer(buyerToken));
 
     expect(res.status).toBe(201);
-    expect(res.body.data.ticket.buyerEmail).toBeNull();
+    expect(res.body.data.ticket.buyerEmail).toBe(buyerEmail);
+  });
+
+  it("returns 401 UNAUTHORIZED when no access token is provided", async () => {
+    const ev = await createEvent({ ticketsAvailable: 5 });
+
+    const res = await request(app)
+      .post(`/events/${ev.id}/tickets`)
+      .send({ buyerEmail: validEmail });
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe("UNAUTHORIZED");
   });
 
   it("returns 404 EVENT_NOT_FOUND for a missing event", async () => {
-    const res = await request(app).post("/events/9999999/tickets");
+    const res = await request(app)
+      .post("/events/9999999/tickets")
+      .set("Authorization", bearer(buyerToken));
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe("EVENT_NOT_FOUND");
   });
@@ -47,13 +82,17 @@ describe("ticket reservation", () => {
   it("returns 409 EVENT_SOLD_OUT when no tickets remain", async () => {
     const ev = await createEvent({ ticketsAvailable: 0, status: "sold_out" });
 
-    const res = await request(app).post(`/events/${ev.id}/tickets`);
+    const res = await request(app)
+      .post(`/events/${ev.id}/tickets`)
+      .set("Authorization", bearer(buyerToken));
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("EVENT_SOLD_OUT");
   });
 
   it("returns 400 INVALID_ID for a non-integer id", async () => {
-    const res = await request(app).post("/events/abc/tickets");
+    const res = await request(app)
+      .post("/events/abc/tickets")
+      .set("Authorization", bearer(buyerToken));
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("INVALID_ID");
   });
@@ -63,6 +102,7 @@ describe("ticket reservation", () => {
 
     const res = await request(app)
       .post(`/events/${ev.id}/tickets`)
+      .set("Authorization", bearer(buyerToken))
       .send({ buyerEmail: "nope" });
 
     expect(res.status).toBe(400);
@@ -74,6 +114,7 @@ describe("ticket reservation", () => {
 
     const res = await request(app)
       .post(`/events/${ev.id}/tickets`)
+      .set("Authorization", bearer(buyerToken))
       .set("Content-Type", "application/json")
       .send('["not","an","object"]');
 
@@ -92,6 +133,7 @@ describe("ticket reservation", () => {
       Array.from({ length: buyers }, (_, i) =>
         request(app)
           .post(`/events/${ev.id}/tickets`)
+          .set("Authorization", bearer(buyerToken))
           .send({ buyerEmail: `buyer${i}@example.com` }),
       ),
     );
@@ -121,14 +163,23 @@ describe("ticket history (GET /events/:id/tickets)", () => {
     await resetFixtures();
   });
 
+  // Separate describe block → needs its own session for the POSTs below.
+  let buyerToken: string;
+  beforeAll(async () => {
+    const { email, password } = await createUser();
+    buyerToken = (await loginAs(email, password)).accessToken;
+  });
+
   it("lists reserved tickets newest-first with a count (200)", async () => {
     const ev = await createEvent({ ticketsAvailable: 10 });
 
     const first = await request(app)
       .post(`/events/${ev.id}/tickets`)
+      .set("Authorization", bearer(buyerToken))
       .send({ buyerEmail: "alice@example.com" });
     const second = await request(app)
       .post(`/events/${ev.id}/tickets`)
+      .set("Authorization", bearer(buyerToken))
       .send({ buyerEmail: "bob@example.com" });
     expect(first.status).toBe(201);
     expect(second.status).toBe(201);

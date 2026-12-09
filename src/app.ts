@@ -1,6 +1,8 @@
 import express, { Request, Response } from "express";
 import eventRoutes from "./modules/events/eventRoutes";
 import ticketRoutes from "./modules/tickets/ticketRoutes";
+import authRoutes from "./modules/auth/authRoutes";
+import adminRoutes from "./modules/admin/adminRoutes";
 
 /**
  * createApp builds the Express application WITHOUT opening a network port.
@@ -40,8 +42,18 @@ export function createApp() {
       version: "0.1.0",
       health: "/health",
       events: "/events",
-      reserveTicket: "POST /events/:id/tickets",
+      reserveTicket: "POST /events/:id/tickets (requires auth)",
       ticketHistory: "GET /events/:id/tickets",
+      auth: {
+        register: "POST /auth/register",
+        login: "POST /auth/login",
+        refresh: "POST /auth/refresh",
+        logout: "POST /auth/logout",
+        me: "GET /auth/me (requires auth)",
+      },
+      admin: {
+        listUsers: "GET /admin/users (ADMIN only)",
+      },
     });
   });
 
@@ -54,6 +66,12 @@ export function createApp() {
   // under /events/:id) because a router's mount path can't cleanly forward a
   // :id param to the route — so the full path lives on the route itself.
   app.use(ticketRoutes);
+
+  // Auth (Step 5) — register / login / refresh / logout / me.
+  app.use("/auth", authRoutes);
+
+  // Admin (Step 5) — RBAC-protected surface (requires the ADMIN role).
+  app.use("/admin", adminRoutes);
 
   // 404 handler for anything that matched no route above.
   // We always return JSON with a consistent error shape so API consumers

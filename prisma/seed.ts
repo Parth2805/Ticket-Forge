@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
 
 /**
  * Seed script — loads the three demo events into Postgres.
@@ -59,6 +60,32 @@ const events = [
   },
 ];
 
+// Demo accounts (Step 5) — one per role, so the RBAC endpoints can be tried
+// by hand right away. Simple, documented passwords: this is dev-only data.
+const users = [
+  {
+    id: 1,
+    email: "attendee@ticketforge.dev",
+    password: "attendee123",
+    name: "Ada Attendee",
+    role: "ATTENDEE",
+  },
+  {
+    id: 2,
+    email: "organizer@ticketforge.dev",
+    password: "organizer123",
+    name: "Olive Organizer",
+    role: "ORGANIZER",
+  },
+  {
+    id: 3,
+    email: "admin@ticketforge.dev",
+    password: "admin123",
+    name: "Alex Admin",
+    role: "ADMIN",
+  },
+];
+
 async function main() {
   for (const event of events) {
     await prisma.event.upsert({
@@ -67,8 +94,21 @@ async function main() {
       create: event,
     });
   }
+  for (const user of users) {
+    const { id, email, password, name, role } = user;
+    // bcrypt hash computed at seed time so the plaintext never reaches the DB.
+    const passwordHash = await bcrypt.hash(password, 10);
+    await prisma.user.upsert({
+      where: { id },
+      update: { name, role, passwordHash },
+      create: { id, email, name, role, passwordHash },
+    });
+  }
   const count = await prisma.event.count();
-  console.log(`✅ Seeded ${events.length} events (${count} total in DB).`);
+  const userCount = await prisma.user.count();
+  console.log(
+    `✅ Seeded ${events.length} events (${count} total), ${users.length} users (${userCount} total).`,
+  );
 }
 
 main()

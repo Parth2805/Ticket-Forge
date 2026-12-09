@@ -5,6 +5,7 @@ import {
   EventNotFoundError,
   SoldOutError,
 } from "./ticketRepository";
+import { requireAuth } from "../auth/authGuards";
 
 const router = Router();
 
@@ -15,14 +16,20 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /**
  * POST /events/:id/tickets — reserve one ticket for an event.
  *
+ * Requires authentication (Step 5): a valid
+ * `Authorization: Bearer <accessToken>` header. When the body does not carry a
+ * buyerEmail, the session user's own email is used — every reservation is
+ * therefore attributable to a real account.
+ *
  * Status codes:
  *   201 — reserved successfully (returns the Ticket)
  *   400 — bad :id, a non-object body, or an invalid buyerEmail
+ *   401 — missing / invalid / expired access token
  *   404 — no such event
  *   409 — event is sold out
  *   500 — unexpected failure (database, etc.)
  */
-router.post("/events/:id/tickets", async (req, res) => {
+router.post("/events/:id/tickets", requireAuth, async (req, res) => {
   // Validate :id (Express hands it to us as a string).
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -31,8 +38,8 @@ router.post("/events/:id/tickets", async (req, res) => {
     });
   }
 
-  // The body is OPTIONAL (anonymous reservations are allowed), but if present
-  // it must be a JSON object, and if it carries a buyerEmail that must be valid.
+  // The body is OPTIONAL, but if present it must be a JSON object, and if it
+  // carries a buyerEmail that must be valid.
   const body: unknown = req.body;
   let buyerEmail: string | undefined;
   if (body !== undefined && body !== null) {
@@ -56,6 +63,11 @@ router.post("/events/:id/tickets", async (req, res) => {
       }
       buyerEmail = candidate.buyerEmail;
     }
+  }
+  // Step 5: no explicit buyerEmail → attribute the ticket to the session
+  // user (the guard above guarantees req.user is set here).
+  if (buyerEmail === undefined) {
+    buyerEmail = req.user!.email;
   }
 
   try {

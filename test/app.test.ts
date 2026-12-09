@@ -18,8 +18,16 @@ describe("app-level routes", () => {
     expect(res.body.version).toBe("0.1.0");
     expect(res.body.health).toBe("/health");
     expect(res.body.events).toBe("/events");
-    expect(res.body.reserveTicket).toBe("POST /events/:id/tickets");
+    expect(res.body.reserveTicket).toBe("POST /events/:id/tickets (requires auth)");
     expect(res.body.ticketHistory).toBe("GET /events/:id/tickets");
+    expect(res.body.auth).toEqual({
+      register: "POST /auth/register",
+      login: "POST /auth/login",
+      refresh: "POST /auth/refresh",
+      logout: "POST /auth/logout",
+      me: "GET /auth/me (requires auth)",
+    });
+    expect(res.body.admin).toEqual({ listUsers: "GET /admin/users (ADMIN only)" });
   });
 
   it("returns a JSON 404 (not the default HTML) for unknown routes", async () => {

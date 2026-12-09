@@ -42,3 +42,41 @@ model Ticket {
   @@index([eventId])
   @@map("tickets")
 }
+
+// --- Step 5: Auth + RBAC ----------------------------------------------------
+
+// `role` is kept as a plain String (same convention as Event.status above):
+// the ONE authoritative list of valid values lives in app code
+// (src/modules/auth/authTypes.ts), not in the database.
+model User {
+  id           Int            @id @default(autoincrement())
+  email        String         @unique
+  passwordHash String
+  name         String?
+  role         String         @default("ATTENDEE")
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+// Refresh tokens are stored ONLY as a SHA-256 hash — the raw token is handed
+// to the client once (at login/refresh) and never kept server-side. That means
+// even a database leak does not expose usable session tokens.
+//
+// `revokedAt` is set on logout AND on rotation (a refresh token is single-use);
+// it is NULL while the token is still valid.
+model RefreshToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}

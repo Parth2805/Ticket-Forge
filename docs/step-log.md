@@ -193,3 +193,52 @@ ideas learned, and the files involved. One entry per step, in order.
 - `src/app.ts` (index: added `ticketHistory`)
 - `test/tickets.test.ts` (added ticket-history cases)
 - `test/app.test.ts` (asserts the new index key)
+
+---
+
+## Step 5 — Auth + RBAC ✅
+
+**What was built**
+- New `src/modules/auth/` module, same layering as before:
+  - `authTypes.ts` — `Role` (`ATTENDEE` / `ORGANIZER` / `ADMIN`), domain errors, and the typed Express request (`req.user`).
+  - `authTokens.ts` — short-lived **JWT access tokens** (HS256, 15 min); opaque **refresh tokens** (384-bit, 7 days) of which only the **SHA-256 hash** is stored; single-use **rotation** with per-family revocation.
+  - `authRepository.ts` — bcrypt password hashing, email uniqueness, refresh-token persistence (insert / retire / kill-family) in one place.
+  - `authGuards.ts` — `requireAuth` (verify JWT → attach `req.user`) and `requireRole(...)` middleware.
+  - `authRoutes.ts` — `POST /auth/register` (201, always ATTENDEE), `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` — all with the usual 400/401/409/500 mapping.
+- New `src/modules/admin/adminRoutes.ts` — `GET /admin/users`, **ADMIN only** (403 for other roles); responses never include `passwordHash`.
+- `prisma/schema.prisma` — `User` (unique email, `passwordHash`, `role`) + `RefreshToken` (`user` relation with cascade, `familyId`, `expiresAt`, unique `tokenHash`) models; `Ticket` gains a nullable `userId` so reservations are attributed to the logged-in user.
+- Migration **`20261209223857_add_auth`** — created and applied.
+- `ticketRoutes.ts` — `POST /events/:id/tickets` now **requires a session** (401 `UNAUTHORIZED` without a valid token) and stamps the ticket with the logged-in user id.
+- `src/app.ts` — mounts `/auth` and `/admin`; the `/` index lists `auth` + `adminUsers`.
+- `prisma/seed.ts` — also upserts three demo accounts: `attendee@` / `organizer@` / `admin@ticketforge.dev` (passwords `<role>123`).
+- Config — `JWT_SECRET` required in production, loud dev fallback; `.env.example` documents it.
+- Tests — `test/auth.test.ts` (20 cases) plus new helpers in `test/helpers.ts` (`createUser`, `loginAs`, `authedUser`, `bearer`); every reservation test in `tickets.test.ts` now sends `Authorization: Bearer …`.
+
+**How it was verified**
+- `npm run typecheck` — 0 errors.
+- `npm test` — **42/42 passing** (was 21), including:
+  - register 201 / 409 `EMAIL_TAKEN` / 400 `WEAK_PASSWORD` / 400 `INVALID_EMAIL`; login 200 and 401 with an **identical** `INVALID_CREDENTIALS` body for unknown-email vs wrong-password (no user enumeration); `me` 200 with the token, 401 for missing or garbage tokens.
+  - refresh **rotation**: using a token returns a NEW pair and retires the old one; **replaying** a rotated token is rejected AND revokes the whole family (even the newest token); nonsense tokens → 401.
+  - logout: revokes the refresh token (later refresh → 401) and is idempotent (second call still 200).
+  - RBAC: `GET /admin/users` → 200 user list for ADMIN (no `passwordHash` anywhere), 403 `FORBIDDEN` for ATTENDEE, 401 with no token.
+  - reservation: 401 without a token; 201 with one; the no-oversell race test still yields exactly 3×201 / 5×409 with the winning rows attributed to the logged-in user.
+- One test-infrastructure bug found and fixed during the run: a blanket `@example.com` delete in `resetFixtures` raced with other test files (vitest forks share the same database) and wiped users mid-suite — cleanup is now scoped to the per-process tracked list only.
+
+**Key ideas**
+1. **Access vs refresh tokens.** The access token is a short-lived JWT verified with pure crypto — no database hit per request. The refresh token is a long-lived opaque value of which only the hash is stored — a DB breach yields no usable tokens.
+2. **Rotation + family revocation.** Refresh tokens are single-use; a replayed (already retired) token is a theft signal, so the whole family dies. That's why the `familyId` column exists.
+3. **RBAC = verify, then check.** Two separate guards: `requireAuth` answers "who are you?" (401 if no/invalid token); `requireRole` answers "may you?" (403 otherwise). Getting 401 vs 403 right is a professional tell.
+4. **No user enumeration.** Unknown email and wrong password return the same 401 body — you can't probe which emails exist. (Constant-time comparison of a dummy hash is the hardening next step.)
+5. **Parallel test processes share one DB.** Vitest runs files in separate forks against the same database, so test cleanup must be scoped to *this process's* fixtures — a domain-wide `deleteMany` is a time bomb.
+
+**Files**
+- `src/modules/auth/authTypes.ts`, `authTokens.ts`, `authRepository.ts`, `authGuards.ts`, `authRoutes.ts` (new)
+- `src/modules/admin/adminRoutes.ts` (new)
+- `prisma/schema.prisma` (added `User`, `RefreshToken`; `Ticket.userId`)
+- `prisma/migrations/20261209223857_add_auth/migration.sql` (new, generated)
+- `prisma/seed.ts` (added demo accounts)
+- `src/modules/tickets/ticketRoutes.ts` (auth guard + user attribution)
+- `src/app.ts` (mount `/auth` + `/admin`, index entries)
+- `test/helpers.ts` (auth helpers, tracked-user cleanup), `test/auth.test.ts` (new), `test/tickets.test.ts`, `test/app.test.ts` (updated)
+- `README.md` (Step 5 section + roadmap), `.env.example`, `package.json` / `package-lock.json` (deps)
+

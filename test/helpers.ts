@@ -1,4 +1,6 @@
 import request from "supertest";
+import bcrypt from "bcryptjs";
+import { randomUUID } from "node:crypto";
 import { createApp } from "../src/app";
 import { prisma } from "../src/lib/prisma";
 
@@ -94,9 +96,86 @@ export async function createEvent(overrides: EventOverrides = {}) {
   return event;
 }
 
-/** Delete every fixture event (its tickets go too, via ON DELETE CASCADE). */
+/**
+ * Delete every fixture this test process created:
+ *  - the events (their tickets go too, via ON DELETE CASCADE),
+ *  - the users (their refresh tokens go too, via ON DELETE CASCADE).
+ */
 export async function resetFixtures() {
-  if (createdEventIds.length === 0) return;
-  await prisma.event.deleteMany({ where: { id: { in: createdEventIds } } });
-  createdEventIds.length = 0;
+  if (createdEventIds.length > 0) {
+    await prisma.event.deleteMany({ where: { id: { in: createdEventIds } } });
+    createdEventIds.length = 0;
+  }
+  // Users: only the ones THIS process created (tracked below). A domain-wide
+  // delete would race with other test files running in parallel against the
+  // same database. Deletion cascades to each user's refresh tokens.
+  if (createdUserEmails.length > 0) {
+    await prisma.user.deleteMany({ where: { email: { in: createdUserEmails } } });
+    createdUserEmails.length = 0;
+  }
+}
+
+/** Remember an API-created user (e.g. via /auth/register) for cleanup. */
+export function trackUserEmail(email: string) {
+  createdUserEmails.push(email);
+}
+
+/**
+ * User emails created by THIS test process, tracked for cleanup. (Emails are
+ * random per call, so test files running in parallel can never collide.)
+ */
+const createdUserEmails: string[] = [];
+
+/**
+ * Create a user DIRECTLY in the database.
+ *
+ * Why not go through /auth/register? Because register always creates an
+ * ATTENDEE, and the RBAC tests also need ORGANIZER and ADMIN accounts.
+ * The plaintext credentials are returned so the test can still log in via
+ * the real API — the full auth flow stays exercised end-to-end.
+ */
+export async function createUser(
+  overrides: {
+    email?: string;
+    password?: string;
+    name?: string;
+    role?: string;
+  } = {},
+) {
+  const email = overrides.email ?? `user-${randomUUID()}@example.com`;
+  const password = overrides.password ?? "password123";
+  // 4 bcrypt rounds instead of 10 — plenty for tests, much faster.
+  const passwordHash = await bcrypt.hash(password, 4);
+  await prisma.user.create({
+    data: {
+      email,
+      passwordHash,
+      name: overrides.name ?? "Test User",
+      role: overrides.role ?? "ATTENDEE",
+    },
+  });
+  createdUserEmails.push(email);
+  return { email, password };
+}
+
+/** Log in through the public API; resolves { user, accessToken, refreshToken }. */
+export async function loginAs(email: string, password: string) {
+  const res = await request(app).post("/auth/login").send({ email, password });
+  if (res.status !== 200) {
+    throw new Error(`loginAs failed: ${res.status} ${res.text}`);
+  }
+  return res.body;
+}
+
+/** Create a user AND log them in — one call for tests that just need a token. */
+export async function authedUser(
+  overrides: Parameters<typeof createUser>[0] = {},
+) {
+  const { email, password } = await createUser(overrides);
+  return loginAs(email, password);
+}
+
+/** An Authorization header value for a given access token. */
+export function bearer(accessToken: string): string {
+  return `Bearer ${accessToken}`;
 }
