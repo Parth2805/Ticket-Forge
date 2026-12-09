@@ -7,15 +7,16 @@ const router = Router();
 const VALID_STATUSES: EventStatus[] = ["on_sale", "sold_out", "scheduled"];
 
 /**
- * GET /events
- * List all events.
- *
- * Optional query param:  ?status=on_sale | sold_out | scheduled
- *   - 200 with { data, count }
- *   - 400 if ?status is present but not a valid value
+ * The data layer (eventRepository) is now asynchronous because it talks to a
+ * real database, so these handlers are `async` and `await` the calls.
+ * Express 4 does NOT automatically catch errors thrown in an async handler,
+ * so we wrap each database call in try/catch and return a consistent 500 —
+ * keeping the same error shape as every other error in this API.
  */
-router.get("/", (req, res) => {
-  // Query params always arrive as string | string[] | undefined — validate.
+
+/** GET /events — list all events, optionally filtered by ?status. */
+router.get("/", async (req, res) => {
+  // Query params arrive as string | string[] | undefined — validate.
   const statusParam = req.query.status;
   if (
     statusParam !== undefined &&
@@ -30,19 +31,21 @@ router.get("/", (req, res) => {
     });
   }
 
-  const events = listEvents(statusParam as EventStatus | undefined);
-  return res.status(200).json({ data: events, count: events.length });
+  try {
+    const events = await listEvents(statusParam as EventStatus | undefined);
+    return res.status(200).json({ data: events, count: events.length });
+  } catch {
+    return res.status(500).json({
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "Failed to load events",
+      },
+    });
+  }
 });
 
-/**
- * GET /events/:id
- * Fetch one event by id.
- *
- *   - 200 with { data } when found
- *   - 400 when :id is not a positive integer
- *   - 404 when no event has that id
- */
-router.get("/:id", (req, res) => {
+/** GET /events/:id — fetch one event by id. */
+router.get("/:id", async (req, res) => {
   const id = Number(req.params.id);
 
   if (!Number.isInteger(id) || id <= 0) {
@@ -54,17 +57,25 @@ router.get("/:id", (req, res) => {
     });
   }
 
-  const event = getEventById(id);
-  if (!event) {
-    return res.status(404).json({
+  try {
+    const event = await getEventById(id);
+    if (!event) {
+      return res.status(404).json({
+        error: {
+          code: "EVENT_NOT_FOUND",
+          message: `No event with id ${id}`,
+        },
+      });
+    }
+    return res.status(200).json({ data: event });
+  } catch {
+    return res.status(500).json({
       error: {
-        code: "EVENT_NOT_FOUND",
-        message: `No event with id ${id}`,
+        code: "INTERNAL_ERROR",
+        message: "Failed to load event",
       },
     });
   }
-
-  return res.status(200).json({ data: event });
 });
 
 export default router;

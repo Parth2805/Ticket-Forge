@@ -9,6 +9,9 @@ dist/
 .env.local
 .env.*.local
 
+# Neon CLI local context (project/branch link — local, not for commit)
+.neon
+
 # Logs
 *.log
 
@@ -18,3 +21,4 @@ coverage/
 # OS noise
 .DS_Store
 Thumbs.db
+.neon

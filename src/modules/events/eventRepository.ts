@@ -1,72 +1,71 @@
+import { prisma } from "../../lib/prisma";
 import { Event, EventStatus } from "./eventTypes";
 
 /**
- * In-memory "database".
+ * The data-access layer.
  *
- * This is the ONLY place that knows where events live right now. Route
- * handlers call these functions instead of touching the array directly. In
- * Step 2 we replace the bodies of these two functions with real Postgres
- * queries, and NOTHING in the routes has to change. That decoupling —
- * separating "where data comes from" from "how we serve it over HTTP" — is
- * the whole point of this file.
+ * This is the ONLY place in the codebase that knows how events are stored.
+ * Route handlers call these functions and never touch Prisma (or, before
+ * this step, the in-memory array) directly.
+ *
+ * In Step 1 the bodies were backed by an in-memory array. In Step 2 they
+ * are backed by real Postgres queries via Prisma — but the SHAPES the routes
+ * rely on are the same: `listEvents(status?)` and `getEventById(id)`. The
+ * one intentional change is that they are now ASYNC (database I/O is
+ * asynchronous), so the routes `await` them.
  */
-const events: Event[] = [
-  {
-    id: 1,
-    title: "Neon Nights: Synthwave Live",
-    description: "A high-energy synthwave performance with live visuals.",
-    venue: "The Warehouse",
-    city: "Austin, TX",
-    date: "2026-09-18T20:00:00Z",
-    capacity: 500,
-    ticketsAvailable: 120,
-    price: 45,
-    currency: "USD",
-    status: "on_sale",
-  },
-  {
-    id: 2,
-    title: "Jazz in the Garden",
-    description: "An evening of classic jazz under the stars.",
-    venue: "City Park Pavilion",
-    city: "Portland, OR",
-    date: "2026-10-02T19:00:00Z",
-    capacity: 200,
-    ticketsAvailable: 0,
-    price: 30,
-    currency: "USD",
-    status: "sold_out",
-  },
-  {
-    id: 3,
-    title: "Founders & Future: Tech Talks",
-    description: "Startup founders share what actually works in 2026.",
-    venue: "Innovation Hall",
-    city: "San Francisco, CA",
-    date: "2026-11-11T18:30:00Z",
-    capacity: 1000,
-    ticketsAvailable: 640,
-    price: 0,
-    currency: "USD",
-    status: "scheduled",
-  },
-];
+
+/** A raw row as Prisma returns it (before we map to our public Event shape). */
+interface EventRow {
+  id: number;
+  title: string;
+  description: string;
+  venue: string;
+  city: string;
+  date: Date;
+  capacity: number;
+  ticketsAvailable: number;
+  price: number;
+  currency: string;
+  status: string;
+}
+
+/** Convert a database row into the Event shape the API serves. */
+function toEvent(row: EventRow): Event {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    venue: row.venue,
+    city: row.city,
+    date: row.date.toISOString(),
+    capacity: row.capacity,
+    ticketsAvailable: row.ticketsAvailable,
+    price: row.price,
+    currency: row.currency,
+    status: row.status as EventStatus,
+  };
+}
 
 /**
  * List events, optionally filtered by status.
- * Returns a fresh array copy so callers can never mutate the source.
+ * Results are ordered by id so responses are stable and predictable.
  */
-export function listEvents(status?: EventStatus): Event[] {
-  if (status) {
-    return events.filter((event) => event.status === status);
-  }
-  return [...events];
+export async function listEvents(
+  status?: EventStatus,
+): Promise<Event[]> {
+  const rows = await prisma.event.findMany({
+    where: status ? { status } : undefined,
+    orderBy: { id: "asc" },
+  });
+  return rows.map(toEvent);
 }
 
 /**
  * Find a single event by id.
- * Returns undefined when it does not exist (the route turns that into a 404).
+ * Returns null when it does not exist (the route turns that into a 404).
  */
-export function getEventById(id: number): Event | undefined {
-  return events.find((event) => event.id === id);
+export async function getEventById(id: number): Promise<Event | null> {
+  const row = await prisma.event.findUnique({ where: { id } });
+  return row ? toEvent(row) : null;
 }

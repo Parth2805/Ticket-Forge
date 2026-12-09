@@ -1,0 +1,31 @@
+// Prisma schema — the single source of truth for the database structure.
+//
+// We keep the `status` column as a plain String (not a Prisma enum) so that
+// the ONE authoritative list of valid values stays in the app code
+// (src/modules/events/eventTypes.ts). The route already validates incoming
+// ?status values before they reach the database.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Event {
+  id               Int      @id @default(autoincrement())
+  title            String
+  description      String
+  venue            String
+  city             String
+  date             DateTime
+  capacity         Int
+  ticketsAvailable Int
+  price            Int
+  currency         String   @default("USD")
+  status           String   @default("scheduled")
+
+  @@map("events")
+}

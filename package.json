@@ -7,7 +7,14 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:push": "prisma db push",
+    "db:seed": "tsx prisma/seed.ts"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
   },
   "keywords": [
     "rest",
@@ -19,12 +26,15 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "dotenv": "^18.0.10",
     "express": "^4.19.2"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^20.14.0",
     "prettier": "^3.3.0",
+    "prisma": "^5.22.0",
     "tsx": "^4.16.0",
     "typescript": "^5.5.4"
   }
