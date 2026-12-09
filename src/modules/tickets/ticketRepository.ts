@@ -118,3 +118,27 @@ export async function reserveTicket(
     };
   });
 }
+
+/**
+ * List every ticket reserved for an event, newest first.
+ *
+ * Throws EventNotFoundError (→ 404) if the event does not exist, so the route
+ * can tell "no such event" apart from "event exists but nobody reserved yet"
+ * (which is a valid, empty list — 200 with `data: []`, NOT a 404).
+ *
+ * Ordering is `createdAt DESC` with `id DESC` as the tie-breaker, so tickets
+ * created within the same millisecond still come back in a stable order.
+ */
+export async function listTicketsForEvent(eventId: number): Promise<Ticket[]> {
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: { id: true },
+  });
+  if (!event) throw new EventNotFoundError(eventId);
+
+  const rows = await prisma.ticket.findMany({
+    where: { eventId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  return rows.map(toTicket);
+}

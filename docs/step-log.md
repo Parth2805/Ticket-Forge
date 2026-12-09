@@ -161,3 +161,35 @@ ideas learned, and the files involved. One entry per step, in order.
 - `test/helpers.ts`, `test/app.test.ts`, `test/events.test.ts`, `test/tickets.test.ts` (new)
 - `vitest.config.ts` (new)
 - `package.json` (test scripts + vitest/supertest devDeps), `package-lock.json`
+
+---
+
+## Step 4 — Ticket history ✅
+
+**What was built**
+- `GET /events/:id/tickets` — list every ticket reserved for an event, as a sub-resource of the event.
+- `ticketRepository.listTicketsForEvent(eventId)` — checks the event exists (→ `EventNotFoundError`/404), then returns its tickets ordered `createdAt DESC` with `id DESC` as a tie-breaker (stable even when several are reserved in the same millisecond). No tickets → empty list, not an error.
+- `ticketRoutes.ts` — the new GET route with the same validation (bad `:id` → 400) and error mapping (404 / 500) as the reservation route.
+- `src/app.ts` — the `/` index now advertises `ticketHistory` alongside `reserveTicket`.
+- Tests — four new cases in `test/tickets.test.ts` (list + newest-first order, empty list, 404, 400); the `/` index test also asserts the new `ticketHistory` key.
+
+**How it was verified**
+- `npm run typecheck` — 0 errors.
+- `npm test` — **21/21 passing** (was 17). New:
+  - `GET /events/:id/tickets` after two reservations → 200 `{ data: [2 tickets], count: 2 }`, newest first (verified via the returned ticket ids), correct `eventId`/`createdAt` shape.
+  - Event with no tickets → 200 `{ data: [], count: 0 }`.
+  - `GET /events/9999999/tickets` → 404 `EVENT_NOT_FOUND`; `GET /events/abc/tickets` → 400 `INVALID_ID`.
+- Confirmed cleanup still works (reserved tickets cascade-delete with their fixture event in `afterAll`).
+
+**Key ideas**
+1. **Sub-resources read naturally.** `GET /events/:id/tickets` is the collection belonging to one event; the `:id` scopes it, and it reuses the same event-existence rule as the reservation route.
+2. **Empty is a valid answer.** "No tickets yet" is a successful state (`200`, empty array) — distinct from "no such event" (`404`). Getting this right is what makes an API feel professional.
+3. **Deterministic ordering.** `createdAt` alone is not enough (equal timestamps) — the `id` tie-breaker keeps the order stable and testable.
+4. **Reuse the module.** A new endpoint is mostly one repository function + one route + tests, because the layering (routes → repository → Prisma) and the error conventions already exist.
+
+**Files**
+- `src/modules/tickets/ticketRepository.ts` (added `listTicketsForEvent`)
+- `src/modules/tickets/ticketRoutes.ts` (added `GET /events/:id/tickets`)
+- `src/app.ts` (index: added `ticketHistory`)
+- `test/tickets.test.ts` (added ticket-history cases)
+- `test/app.test.ts` (asserts the new index key)

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   reserveTicket,
+  listTicketsForEvent,
   EventNotFoundError,
   SoldOutError,
 } from "./ticketRepository";
@@ -78,6 +79,38 @@ router.post("/events/:id/tickets", async (req, res) => {
     }
     return res.status(500).json({
       error: { code: "INTERNAL_ERROR", message: "Failed to reserve ticket" },
+    });
+  }
+});
+
+/**
+ * GET /events/:id/tickets — list every ticket reserved for an event (history).
+ *
+ * Status codes:
+ *   200 — ok (returns the tickets, newest first; empty array if none reserved)
+ *   400 — bad :id
+ *   404 — no such event
+ *   500 — unexpected failure (database, etc.)
+ */
+router.get("/events/:id/tickets", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({
+      error: { code: "INVALID_ID", message: ":id must be a positive integer" },
+    });
+  }
+
+  try {
+    const tickets = await listTicketsForEvent(id);
+    return res.status(200).json({ data: tickets, count: tickets.length });
+  } catch (err) {
+    if (err instanceof EventNotFoundError) {
+      return res.status(404).json({
+        error: { code: "EVENT_NOT_FOUND", message: `No event with id ${id}` },
+      });
+    }
+    return res.status(500).json({
+      error: { code: "INTERNAL_ERROR", message: "Failed to load tickets" },
     });
   }
 });

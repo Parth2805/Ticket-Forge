@@ -107,7 +107,7 @@ ticketforge/
 - [x] **Step 1 — Events (read):** `GET /events`, `GET /events/:id`, `?status=` filtering, consistent status codes
 - [x] **Step 2 — Live data:** Prisma + Postgres (Neon) — schema, migrations, async repository, idempotent seed
 - [x] **Step 3 — Ticket reservation:** `POST /events/:id/tickets` — transactional, race-condition-proof (no overselling)
-- [ ] **Step 4 — Ticket history:** `GET /events/:id/tickets` — list reserved tickets
+- [x] **Step 4 — Ticket history:** `GET /events/:id/tickets` — list reserved tickets
 - [ ] **Step 5 — Auth + RBAC:** JWT, refresh tokens, attendee / organizer / admin guards
 - [ ] **Step 6 — Reports:** revenue & occupancy analytics (aggregations, window functions)
 - [ ] **Step 7 — Testing + docs:** unit + integration tests, OpenAPI/Swagger

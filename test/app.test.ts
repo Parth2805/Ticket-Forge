@@ -19,6 +19,7 @@ describe("app-level routes", () => {
     expect(res.body.health).toBe("/health");
     expect(res.body.events).toBe("/events");
     expect(res.body.reserveTicket).toBe("POST /events/:id/tickets");
+    expect(res.body.ticketHistory).toBe("GET /events/:id/tickets");
   });
 
   it("returns a JSON 404 (not the default HTML) for unknown routes", async () => {

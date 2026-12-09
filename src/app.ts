@@ -41,6 +41,7 @@ export function createApp() {
       health: "/health",
       events: "/events",
       reserveTicket: "POST /events/:id/tickets",
+      ticketHistory: "GET /events/:id/tickets",
     });
   });
 
