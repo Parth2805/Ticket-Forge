@@ -1,9 +1,11 @@
 import express, { Request, Response } from "express";
+import swaggerUi from "swagger-ui-express";
 import eventRoutes from "./modules/events/eventRoutes";
 import ticketRoutes from "./modules/tickets/ticketRoutes";
 import authRoutes from "./modules/auth/authRoutes";
 import adminRoutes from "./modules/admin/adminRoutes";
 import reportRoutes from "./modules/reports/reportRoutes";
+import { openApiSpec } from "./docs/openapi";
 
 /**
  * createApp builds the Express application WITHOUT opening a network port.
@@ -59,6 +61,10 @@ export function createApp() {
         admin: "GET /admin/reports/events (ADMIN only)",
         organizer: "GET /organizer/reports/events (ORGANIZER only, their events)",
       },
+      docs: {
+        openApi: "GET /openapi.json (OpenAPI 3.0 spec)",
+        swaggerUi: "GET /docs (interactive Swagger UI)",
+      },
     });
   });
 
@@ -82,6 +88,18 @@ export function createApp() {
   // (like the tickets module) because the two routes live under /admin and
   // /organizer respectively.
   app.use(reportRoutes);
+
+  // API documentation (Step 7) — the hand-written OpenAPI 3 spec (see
+  // src/docs/openapi.ts) served two ways: raw JSON for consumers/codegen and
+  // Swagger UI for humans. MUST be registered before the 404 handler below.
+  app.get("/openapi.json", (_req: Request, res: Response) => {
+    res.status(200).json(openApiSpec);
+  });
+  app.use(
+    "/docs",
+    swaggerUi.serve,
+    swaggerUi.setup(openApiSpec, { customSiteTitle: "TicketForge API" }),
+  );
 
   // 404 handler for anything that matched no route above.
   // We always return JSON with a consistent error shape so API consumers

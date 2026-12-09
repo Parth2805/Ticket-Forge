@@ -51,6 +51,8 @@ Then open:
 
 - API index:   http://localhost:3000/
 - Health check: http://localhost:3000/health
+- **API docs (Swagger UI):** http://localhost:3000/docs
+- **OpenAPI 3 spec:** http://localhost:3000/openapi.json
 
 ## Scripts
 
@@ -76,6 +78,8 @@ ticketforge/
 │  ├─ server.ts                    # Entry point: reads config, opens the port
 │  ├─ lib/
 │  │  └─ prisma.ts                 # Shared PrismaClient singleton (loads .env)
+│  ├─ docs/
+│  │  └─ openapi.ts                # Hand-written OpenAPI 3.0 spec (Step 7)
 │  └─ modules/
 │     ├─ events/                   # Events feature (Step 1)
 │     │  ├─ eventTypes.ts          #   shared Event model + status type
@@ -213,6 +217,32 @@ curl "http://localhost:3000/admin/reports/events?status=sold_out&from=2026-09-01
 - The organizer route **scopes in the data layer** (`WHERE organizerId = <req.user.id>`), never in the response — other people's events simply don't appear in the result set, the row counts, or the totals.
 - Unowned events (`organizerId = null`) are invisible to every organizer and visible only to the admin route.
 
+## API docs (Step 7)
+
+A hand-written **OpenAPI 3.0** spec (`src/docs/openapi.ts`) documents every route,
+with shared schemas for `Event`, `Ticket`, `User`, `Session`, the auth `Error`
+shape, and the report payloads — plus a `bearerAuth` security scheme on every
+protected operation.
+
+| URL                | What you get                                    |
+| ------------------ | ----------------------------------------------- |
+| `/docs`            | Interactive **Swagger UI** (try requests in the browser; the "Authorize" button takes a bearer token) |
+| `/openapi.json`    | The raw **OpenAPI 3.0 spec** (JSON) — for codegen tools, clients, or tests |
+
+```bash
+# The spec is just JSON — pipe it anywhere:
+curl http://localhost:3000/openapi.json
+```
+
+**Design notes**
+- The spec is a plain typed TypeScript object — **no decorators or reflection**.
+  One reviewed data file is the single source of truth for "what the API looks like",
+  and the only runtime dependency added is `swagger-ui-express` (to render `/docs`).
+- `/docs` is a canonical trailing-slash URL: `GET /docs` → **301** → `/docs/`
+  (browsers follow it transparently; the test suite asserts both hops).
+- The tests pin the spec to the implementation: every shipped path must be present,
+  and the served JSON must deep-equal the exported `openApiSpec` object.
+
 ## Roadmap
 
 - [x] **Step 0 — Foundations:** Node + TypeScript + Express, `/health` route, tooling
@@ -222,7 +252,7 @@ curl "http://localhost:3000/admin/reports/events?status=sold_out&from=2026-09-01
 - [x] **Step 4 — Ticket history:** `GET /events/:id/tickets` — list reserved tickets
 - [x] **Step 5 — Auth + RBAC:** JWT access tokens, rotating refresh tokens, attendee / organizer / admin guards
 - [x] **Step 6 — Reports:** revenue & occupancy analytics (aggregations, window functions)
-- [ ] **Step 7 — Testing + docs:** unit + integration tests, OpenAPI/Swagger
+- [x] **Step 7 — Testing + docs:** integration test suite, OpenAPI 3 spec + Swagger UI at `/docs` & `/openapi.json`
 - [ ] **Step 8 — Cloud (optional):** deploy to AWS or Azure
 
 ---

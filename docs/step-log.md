@@ -226,6 +226,41 @@ ideas learned, and the files involved. One entry per step, in order.
 
 **Key ideas**
 1. **Access vs refresh tokens.** The access token is a short-lived JWT verified with pure crypto — no database hit per request. The refresh token is a long-lived opaque value of which only the hash is stored — a DB breach yields no usable tokens.
+
+---
+
+## Step 7 — API docs (OpenAPI 3 + Swagger UI) ✅
+
+**What was built**
+- `src/docs/openapi.ts` — a **hand-written OpenAPI 3.0.3 spec** as a plain typed TypeScript object (`export const openApiSpec`), with no decorators or reflection:
+  - all **13 paths / 14 operations** — `/`, `/health`, events ×2, tickets ×2 (reserve + history), auth ×5, `GET /admin/users`, and both report routes;
+  - **8 shared schemas** referenced by `$ref`: `Error`, `Event`, `Ticket`, `User`, `Session`, `ReserveResult`, `ReportEvent`, `Report`;
+  - a `bearerAuth` security scheme (`http`/`bearer`/JWT) applied per operation — public endpoints have no security, protected ones do;
+  - query params (`?status`, `?from`, `?to` with their 400 error bodies), request/response examples, and tags grouped by feature.
+- `swagger-ui-express` added as the **only** new runtime dependency (it just renders the spec; nothing else touches the API code).
+- `src/app.ts` — `GET /openapi.json` serves the raw spec; `swaggerUi.serve` + `swaggerUi.setup` mount Swagger UI at `/docs`; the `/` index gains a `docs` block pointing at both.
+- Tests — 4 new cases in `test/app.test.ts`: the spec's structural completeness (all 13 paths, the key schemas, the bearer scheme), `/docs/` returning Swagger UI HTML, **identity** (the served JSON deep-equals the exported `openApiSpec` object), plus the pre-existing 404 contract still holding.
+
+**How it was verified**
+- `npm run typecheck` — 0 errors.
+- `npm test` (Vitest, `pool: "forks"`) — **53/53 passing** (was 50), all four new docs cases green.
+- Live smoke test: booted the server and hit the endpoints —
+  - `GET /docs` → **301** → `/docs/` → **200 `text/html`** containing `swagger-ui`;
+  - `GET /openapi.json` → **200** `openapi: 3.0.3`, `info.title: "TicketForge API"`, all top-level sections present.
+
+**Key ideas**
+1. **A spec is a promise, and tests enforce it.** The OpenAPI document claims "this is what the API looks like"; the new tests make that checkable — if a route is removed or a response shape drifts, the structural test (or the deep-equal identity test) fails. Docs that can't rot *relative to the code* are better than no docs.
+2. **Hand-written over generated.** Decorator libraries scrape types at runtime; a plain object is reviewable, dependency-free, and fits this project's small explicit surface. The trade-off is manual upkeep — but the API here is intentionally small and stable.
+3. **Two consumers, one source.** `/openapi.json` for machines (codegen, curl, tests); `/docs` (Swagger UI) for humans. Both serve the *same* exported object, so they can never disagree — proven by the deep-equal test.
+4. **`swagger-ui-express` canonicalizes its mount path.** `GET /docs` is a 301 to `/docs/`; browsers follow it transparently, but an HTTP test client sees the redirect. The test asserts both hops (301 + `Location: /docs/`, then 200 HTML) instead of papering over it with auto-redirects.
+
+**Files**
+- `src/docs/openapi.ts` (new)
+- `src/app.ts` (imports, `/openapi.json` route, Swagger UI mount, index `docs` block)
+- `test/app.test.ts` (4 new docs tests)
+- `package.json` / `package-lock.json` (`swagger-ui-express`, `@types/swagger-ui-express`)
+- `README.md` (API docs section, project tree, roadmap Step 7 ✓)
+
 2. **Rotation + family revocation.** Refresh tokens are single-use; a replayed (already retired) token is a theft signal, so the whole family dies. That's why the `familyId` column exists.
 3. **RBAC = verify, then check.** Two separate guards: `requireAuth` answers "who are you?" (401 if no/invalid token); `requireRole` answers "may you?" (403 otherwise). Getting 401 vs 403 right is a professional tell.
 4. **No user enumeration.** Unknown email and wrong password return the same 401 body — you can't probe which emails exist. (Constant-time comparison of a dummy hash is the hardening next step.)
