@@ -31,6 +31,7 @@ type EventOverrides = Partial<{
   price: number;
   currency: string;
   status: string;
+  organizerId: number | null;
 }>;
 
 /**

@@ -29,6 +29,14 @@ model Event {
 
   tickets          Ticket[]
 
+  // Step 6: the user account that owns this event (ORGANIZER), or NULL for
+  // events created before an organizer existed. `onDelete: SetNull` means
+  // deleting an organizer does NOT delete their events — they simply become
+  // unowned (an admin-created event, in effect).
+  organizerId      Int?
+  organizer        User?  @relation(fields: [organizerId], references: [id], onDelete: SetNull)
+
+  @@index([organizerId])
   @@map("events")
 }
 
@@ -58,6 +66,7 @@ model User {
   updatedAt    DateTime       @updatedAt
 
   refreshTokens RefreshToken[]
+  events        Event[]
 
   @@map("users")
 }

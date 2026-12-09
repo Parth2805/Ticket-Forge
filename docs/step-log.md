@@ -242,3 +242,30 @@ ideas learned, and the files involved. One entry per step, in order.
 - `test/helpers.ts` (auth helpers, tracked-user cleanup), `test/auth.test.ts` (new), `test/tickets.test.ts`, `test/app.test.ts` (updated)
 - `README.md` (Step 5 section + roadmap), `.env.example`, `package.json` / `package-lock.json` (deps)
 
+---
+
+## Step 6 — Reports ✅
+
+**What was built**
+- New `src/modules/reports/` module, same layering as before:
+  - `reportTypes.ts` — `ReportFilters` (`status` / `from` / `to` / `organizerId`), `EventReportRow`, `ReportTotals`, `EventReport`.
+  - `reportRepository.ts` — `getEventsReport(filters)`: **one raw-SQL query** (via `prisma.$queryRaw` + `Prisma.sql` fragments) returning every row with its metrics, including **`cumulativeRevenue` = `SUM(revenue) OVER (ORDER BY e.date, e.id)`** — a Postgres window function for the running total. Totals (`events`, `capacity`, `ticketsSold`, `ticketsAvailable`, `revenue`, `occupancyPct`) are derived in TS from the same rows so they can never disagree.
+  - `reportRoutes.ts` — two routes, one shared handler factory: `GET /admin/reports/events` (ADMIN, all events) and `GET /organizer/reports/events` (ORGANIZER, **scoped in the data layer** via `WHERE "organizerId" = req.user.id`). Shared `parseFilters` with precise 400 codes: `INVALID_STATUS`, `INVALID_DATE`, `INVALID_DATE_RANGE` (compares the **parsed Dates**, so `"2026-09-18"` vs an RFC-3339 timestamp works).
+- `prisma/schema.prisma` — `Event.organizerId` (nullable FK → `User`, `onDelete: SetNull`, indexed) + `User.events` relation, so organizers *own* their events. Migration **`20261209225127_add_event_organizer`** created and applied.
+- `eventTypes.ts` — new shared **`EVENT_STATUSES`** const (single source of truth for the legal statuses; `eventRoutes.ts` and the report filters both use it — the previously duplicated array is gone); `organizerId` added to the `Event` type, carried through repository and routes (now part of the public event shape).
+- `prisma/seed.ts` — demo users are upserted **before** events (FK order), and two seed events now carry `organizerId` so the organizer route has real data to show.
+- `src/app.ts` — mounts the reports router; `/` index lists the new `reports` surface.
+- Tests — new `test/reports.test.ts` (**8 cases**): exact organizer metrics (incl. the cumulative window values 1200 → 1700), `?status` filter, `?from&?to` window, all three 400 codes, the empty-organizer case, admin row-level correctness + ordering + non-decreasing cumulative, the full 401/403 RBAC matrix (including "ADMIN is not ORGANIZER"), and `organizerId` on the public event shape.
+
+**How it was verified**
+- `npm run typecheck` — 0 errors.
+- `npm test` (Vitest, `pool: "forks"`) — **50/50 passing** (was 42), with all 8 new reports cases green against real Postgres.
+- One bug caught live by the tests: the first query run 500'd with `column e.ticketsavailable does not exist` — Prisma's ORM quotes camelCase identifiers for us, but raw SQL doesn't get that courtesy; Postgres folds unquoted identifiers to lowercase. Fixed by double-quoting (`e."ticketsAvailable"`, `e."organizerId"`).
+
+**Key ideas**
+1. **One deliberate raw-SQL exception.** Everything else in the project speaks Prisma ORM; this analytics query needs a window function, which Prisma has no first-class support for. The `prisma.sql` tagged template keeps every value a bound parameter — no string concatenation, no injection — and the rest of the module stays layered (routes → repository → SQL) exactly like the other features.
+2. **Scoping belongs in the data layer.** The organizer's report adds `WHERE "organizerId" = :id` *before* any aggregation — other people's events never enter the row set, the counts, or the totals. Filtering the response after the fact would leak their existence (and their numbers).
+3. **`ticketsSold` is derived, not stored** (`capacity − ticketsAvailable`) — the same invariant the reservation flow maintains atomically under the row lock, so the report and the reservation API can never disagree about availability.
+4. **Deterministic analytics tests.** Organizers are freshly created users with exactly two owned events, so exact totals (60×20=1200, 50×10=500, 110/150→73.33%) are assertable despite other test processes sharing the database. The admin route asserts per-row values for *known fixture ids* plus structural invariants (date order, non-decreasing cumulative) instead of global sums.
+5. **Parallel test processes, one database** (again): fixtures are tracked and deleted per-process; no domain-wide wipes.
+

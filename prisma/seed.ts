@@ -31,6 +31,10 @@ const events = [
     price: 45,
     currency: "USD",
     status: "on_sale",
+    // Owned by the demo organizer (id 2) — visible in
+    // GET /organizer/reports/events. Event 3 stays unowned on purpose, to
+    // demonstrate that scoping actually filters.
+    organizerId: 2,
   },
   {
     id: 2,
@@ -44,6 +48,7 @@ const events = [
     price: 30,
     currency: "USD",
     status: "sold_out",
+    organizerId: 2,
   },
   {
     id: 3,
@@ -57,6 +62,7 @@ const events = [
     price: 0,
     currency: "USD",
     status: "scheduled",
+    organizerId: null,
   },
 ];
 
@@ -87,13 +93,8 @@ const users = [
 ];
 
 async function main() {
-  for (const event of events) {
-    await prisma.event.upsert({
-      where: { id: event.id },
-      update: event,
-      create: event,
-    });
-  }
+  // Users MUST be seeded before events: events 1-2 reference the organizer
+  // (organizerId → users.id), and the foreign key is enforced at insert time.
   for (const user of users) {
     const { id, email, password, name, role } = user;
     // bcrypt hash computed at seed time so the plaintext never reaches the DB.
@@ -102,6 +103,13 @@ async function main() {
       where: { id },
       update: { name, role, passwordHash },
       create: { id, email, name, role, passwordHash },
+    });
+  }
+  for (const event of events) {
+    await prisma.event.upsert({
+      where: { id: event.id },
+      update: event,
+      create: event,
     });
   }
   const count = await prisma.event.count();

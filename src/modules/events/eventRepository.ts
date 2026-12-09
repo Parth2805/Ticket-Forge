@@ -28,6 +28,7 @@ interface EventRow {
   price: number;
   currency: string;
   status: string;
+  organizerId: number | null;
 }
 
 /** Convert a database row into the Event shape the API serves. */
@@ -44,6 +45,7 @@ function toEvent(row: EventRow): Event {
     price: row.price,
     currency: row.currency,
     status: row.status as EventStatus,
+    organizerId: row.organizerId,
   };
 }
 

@@ -91,8 +91,12 @@ ticketforge/
 │     │  ├─ authRepository.ts      #   bcrypt login + token persistence
 │     │  ├─ authGuards.ts          #   requireAuth / requireRole middleware
 │     │  └─ authRoutes.ts          #   /auth/register|login|refresh|logout|me
-│     └─ admin/                    # Admin-only endpoints (Step 5)
+│     ├─ admin/                    # Admin-only endpoints (Step 5)
 │        └─ adminRoutes.ts         #   GET /admin/users (ADMIN only)
+ │     └─ reports/                  # Revenue & occupancy analytics (Step 6)
+ │        ├─ reportTypes.ts         #   shared report types + filters
+ │        ├─ reportRepository.ts    #   raw-SQL analytics (window functions)
+ │        └─ reportRoutes.ts        #   GET /admin|organizer/reports/events
 ├─ prisma/
 │  ├─ schema.prisma                # Prisma schema — source of truth for the DB
 │  ├─ seed.ts                      # idempotent demo data (npm run db:seed)
@@ -102,7 +106,8 @@ ticketforge/
 │  ├─ app.test.ts                  #   /, /health, JSON 404
 │  ├─ events.test.ts               #   GET /events, GET /events/:id
 │  ├─ tickets.test.ts              #   POST /events/:id/tickets (+ no-oversell race)
-│  └─ auth.test.ts                 #   register/login/refresh/logout/me + RBAC
+│  ├─ auth.test.ts                 #   register/login/refresh/logout/me + RBAC
+ │  └─ reports.test.ts              #   organizer/admin reports, filters, RBAC
 ├─ vitest.config.ts                # Vitest runner config
 ├─ .env.example                    # environment template (copy to .env)
 ├─ package.json
@@ -149,6 +154,65 @@ passwords `attendee123` / `organizer123` / `admin123`.
   Single-use with rotation; reusing a retired token revokes the user's whole token family.
 - `JWT_SECRET` is required in production; dev falls back to a constant with a loud warning.
 
+## Reports (Step 6)
+
+Read-only **revenue & occupancy analytics**, built on the events + tickets data.
+
+| Method | Path                       | Access     | Scope                          |
+| ------ | -------------------------- | ---------- | ------------------------------ |
+| GET    | `/admin/reports/events`    | ADMIN only | every event                    |
+| GET    | `/organizer/reports/events`| ORGANIZER  | only their events (`organizerId`) |
+
+**Query filters** (both routes, all optional):
+
+| Param    | Meaning                                          | Error on bad value        |
+| -------- | ------------------------------------------------ | ------------------------- |
+| `status` | one of `on_sale`, `sold_out`, `scheduled`        | 400 `INVALID_STATUS`      |
+| `from`   | inclusive lower bound on `event.date` (any parseable date) | 400 `INVALID_DATE` |
+| `to`     | inclusive upper bound on `event.date`            | 400 `INVALID_DATE` (or 400 `INVALID_DATE_RANGE` if `from > to`) |
+
+```bash
+# Organizer: their own report (all time)
+curl http://localhost:3000/organizer/reports/events -H "Authorization: Bearer $ORG_TOKEN"
+
+# Admin: everything, only sold-out events in a date window
+curl "http://localhost:3000/admin/reports/events?status=sold_out&from=2026-09-01&to=2026-12-31" \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+**Response shape** (`200`, wrapped in `{ data }`):
+
+```jsonc
+{
+  "data": {
+    "generatedAt": "2026-12-09T22:55:47.000Z",
+    "window": { "from": "2026-09-01T00:00:00.000Z", "to": "2026-12-31T00:00:00.000Z" } // or null when no ?from&?to
+    "status": "sold_out",                                // or null when unfiltered
+    "events": [
+      {
+        "id": 2, "title": "…", "venue": "…", "city": "…",
+        "date": "…", "capacity": 150, "price": 10, "currency": "USD",
+        "status": "sold_out",
+        "ticketsSold": 150, "ticketsAvailable": 0,
+        "revenue": 1500,                                  // ticketsSold × price
+        "occupancyPct": 100,                              // ticketsSold / capacity × 100, 2 dp
+        "cumulativeRevenue": 2700                         // running total in report order
+      }
+    ],
+    "totals": {
+      "events": 2, "capacity": 250, "ticketsSold": 110,
+      "ticketsAvailable": 40, "revenue": 1700, "occupancyPct": 73.33
+    }
+  }
+}
+```
+
+**Design notes**
+- Events are sorted by `date` (then `id`) and `cumulativeRevenue` is a **running total** computed in Postgres with a window function: `SUM(revenue) OVER (ORDER BY date, id)`. This is the one deliberate exception to the Prisma-ORM-only rule — Prisma has no first-class window support, and `prisma.sql`/`Prisma.sql` keeps the SQL fully parameterized (no injection).
+- `ticketsSold` is derived as `capacity − ticketsAvailable` — the same invariant the reservation flow maintains atomically, so the report can never disagree with the reservation API.
+- The organizer route **scopes in the data layer** (`WHERE organizerId = <req.user.id>`), never in the response — other people's events simply don't appear in the result set, the row counts, or the totals.
+- Unowned events (`organizerId = null`) are invisible to every organizer and visible only to the admin route.
+
 ## Roadmap
 
 - [x] **Step 0 — Foundations:** Node + TypeScript + Express, `/health` route, tooling
@@ -157,7 +221,7 @@ passwords `attendee123` / `organizer123` / `admin123`.
 - [x] **Step 3 — Ticket reservation:** `POST /events/:id/tickets` — transactional, race-condition-proof (no overselling)
 - [x] **Step 4 — Ticket history:** `GET /events/:id/tickets` — list reserved tickets
 - [x] **Step 5 — Auth + RBAC:** JWT access tokens, rotating refresh tokens, attendee / organizer / admin guards
-- [ ] **Step 6 — Reports:** revenue & occupancy analytics (aggregations, window functions)
+- [x] **Step 6 — Reports:** revenue & occupancy analytics (aggregations, window functions)
 - [ ] **Step 7 — Testing + docs:** unit + integration tests, OpenAPI/Swagger
 - [ ] **Step 8 — Cloud (optional):** deploy to AWS or Azure
 

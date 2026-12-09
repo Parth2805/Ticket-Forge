@@ -7,6 +7,17 @@
  */
 export type EventStatus = "on_sale" | "sold_out" | "scheduled";
 
+/**
+ * The ONE authoritative list of legal status values — used both by the routes
+ * (to validate ?status) and by the reports module (Step 6) to share the same
+ * rule instead of each re-listing the strings.
+ */
+export const EVENT_STATUSES: readonly EventStatus[] = [
+  "on_sale",
+  "sold_out",
+  "scheduled",
+];
+
 export interface Event {
   id: number;
   title: string;
@@ -21,4 +32,6 @@ export interface Event {
   price: number;
   currency: string;
   status: EventStatus;
+  /** The organizer account that owns this event, or null (Step 6). */
+  organizerId: number | null;
 }

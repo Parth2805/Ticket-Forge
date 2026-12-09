@@ -1,10 +1,8 @@
 import { Router } from "express";
 import { getEventById, listEvents } from "./eventRepository";
-import { EventStatus } from "./eventTypes";
+import { EVENT_STATUSES, EventStatus } from "./eventTypes";
 
 const router = Router();
-
-const VALID_STATUSES: EventStatus[] = ["on_sale", "sold_out", "scheduled"];
 
 /**
  * The data layer (eventRepository) is now asynchronous because it talks to a
@@ -21,7 +19,7 @@ router.get("/", async (req, res) => {
   if (
     statusParam !== undefined &&
     (typeof statusParam !== "string" ||
-      !VALID_STATUSES.includes(statusParam as EventStatus))
+      !(EVENT_STATUSES as readonly string[]).includes(statusParam))
   ) {
     return res.status(400).json({
       error: {

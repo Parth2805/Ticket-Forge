@@ -3,6 +3,7 @@ import eventRoutes from "./modules/events/eventRoutes";
 import ticketRoutes from "./modules/tickets/ticketRoutes";
 import authRoutes from "./modules/auth/authRoutes";
 import adminRoutes from "./modules/admin/adminRoutes";
+import reportRoutes from "./modules/reports/reportRoutes";
 
 /**
  * createApp builds the Express application WITHOUT opening a network port.
@@ -54,6 +55,10 @@ export function createApp() {
       admin: {
         listUsers: "GET /admin/users (ADMIN only)",
       },
+      reports: {
+        admin: "GET /admin/reports/events (ADMIN only)",
+        organizer: "GET /organizer/reports/events (ORGANIZER only, their events)",
+      },
     });
   });
 
@@ -72,6 +77,11 @@ export function createApp() {
 
   // Admin (Step 5) — RBAC-protected surface (requires the ADMIN role).
   app.use("/admin", adminRoutes);
+
+  // Reports (Step 6) — revenue & occupancy analytics. Mounted at the root
+  // (like the tickets module) because the two routes live under /admin and
+  // /organizer respectively.
+  app.use(reportRoutes);
 
   // 404 handler for anything that matched no route above.
   // We always return JSON with a consistent error shape so API consumers
