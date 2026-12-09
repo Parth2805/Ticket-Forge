@@ -64,6 +64,8 @@ Then open:
 | `npm run db:seed`     | Upsert the 3 demo events (idempotent)   |
 | `npm run db:generate` | Regenerate the Prisma client            |
 | `npm run db:push`     | Push the schema to the DB (no migration)|
+| `npm test`            | Run the integration test suite once     |
+| `npm run test:watch`  | Run the tests in watch mode             |
 
 ## Project structure
 
@@ -75,14 +77,24 @@ ticketforge/
 │  ├─ lib/
 │  │  └─ prisma.ts                 # Shared PrismaClient singleton (loads .env)
 │  └─ modules/
-│     └─ events/                   # Events feature (Step 1)
-│        ├─ eventTypes.ts          #   shared Event model + status type
-│        ├─ eventRepository.ts     #   data access (Prisma → Postgres)
-│        └─ eventRoutes.ts         #   HTTP layer (Router, validation, status codes)
+│     ├─ events/                   # Events feature (Step 1)
+│     │  ├─ eventTypes.ts          #   shared Event model + status type
+│     │  ├─ eventRepository.ts     #   data access (Prisma → Postgres)
+│     │  └─ eventRoutes.ts         #   HTTP layer (Router, validation, status codes)
+│     └─ tickets/                  # Ticket reservation (Step 3)
+│        ├─ ticketTypes.ts         #   shared Ticket model
+│        ├─ ticketRepository.ts    #   data access (transactional, no-oversell reserve)
+│        └─ ticketRoutes.ts        #   HTTP layer (POST /events/:id/tickets)
 ├─ prisma/
 │  ├─ schema.prisma                # Prisma schema — source of truth for the DB
 │  ├─ seed.ts                      # idempotent demo data (npm run db:seed)
 │  └─ migrations/                  # SQL migrations (applied to the database)
+├─ test/                           # Vitest + Supertest integration tests
+│  ├─ helpers.ts                   #   shared app + fixtures/cleanup
+│  ├─ app.test.ts                  #   /, /health, JSON 404
+│  ├─ events.test.ts               #   GET /events, GET /events/:id
+│  └─ tickets.test.ts              #   POST /events/:id/tickets (+ no-oversell race)
+├─ vitest.config.ts                # Vitest runner config
 ├─ .env.example                    # environment template (copy to .env)
 ├─ package.json
 ├─ tsconfig.json
@@ -94,7 +106,7 @@ ticketforge/
 - [x] **Step 0 — Foundations:** Node + TypeScript + Express, `/health` route, tooling
 - [x] **Step 1 — Events (read):** `GET /events`, `GET /events/:id`, `?status=` filtering, consistent status codes
 - [x] **Step 2 — Live data:** Prisma + Postgres (Neon) — schema, migrations, async repository, idempotent seed
-- [ ] **Step 3 — Ticket reservation:** `POST /events/:id/tickets` — transactional, race-condition-proof (no overselling)
+- [x] **Step 3 — Ticket reservation:** `POST /events/:id/tickets` — transactional, race-condition-proof (no overselling)
 - [ ] **Step 4 — Ticket history:** `GET /events/:id/tickets` — list reserved tickets
 - [ ] **Step 5 — Auth + RBAC:** JWT, refresh tokens, attendee / organizer / admin guards
 - [ ] **Step 6 — Reports:** revenue & occupancy analytics (aggregations, window functions)

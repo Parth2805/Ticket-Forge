@@ -122,3 +122,42 @@ ideas learned, and the files involved. One entry per step, in order.
 - `src/modules/events/eventRepository.ts` (rewritten: async + Prisma)
 - `src/modules/events/eventRoutes.ts` (modified: `await` + 400/404/500)
 - `package.json` (scripts + deps), `.env.example` (updated), `.gitignore` (updated)
+
+---
+
+## Step 3 — Ticket reservation ✅
+
+**What was built**
+- New `src/modules/tickets/` module, mirroring the events module's layering:
+  - `ticketTypes.ts` — the shared `Ticket` model (`id`, `eventId`, `buyerEmail`, `createdAt`).
+  - `ticketRepository.ts` — the data layer. `reserveTicket(eventId, buyerEmail)` runs the whole reservation inside **one Prisma interactive transaction**: `SELECT ... FOR UPDATE` to lock the event row, confirm the event exists (→ `EventNotFoundError`), confirm seats remain (→ `SoldOutError`), then decrement `ticketsAvailable` and insert the `Ticket`.
+  - `ticketRoutes.ts` — the HTTP layer. `POST /events/:id/tickets` validates `:id`, the optional body, and `buyerEmail`, and maps the domain errors to **201 / 400 / 404 / 409 / 500**.
+- `prisma/schema.prisma` — added the `Ticket` model (`buyerEmail` nullable for anonymous reservations, `createdAt` defaulted, `eventId` indexed) and its `event` relation with `onDelete: Cascade`.
+- Migration **`20261209212622_add_tickets`** — created and applied to live Neon.
+- `src/app.ts` — mounts the tickets router (`app.use(ticketRoutes)`); the `/` index now advertises `reserveTicket`.
+- **Test infrastructure + suite** (introduced here): `vitest` + `supertest`, `vitest.config.ts`, and `test/` (`helpers.ts` shared app + fixtures/cleanup; `app.test.ts`, `events.test.ts`, `tickets.test.ts`). `package.json` gains `test` / `test:watch`.
+
+**How it was verified**
+- `npm run typecheck` — 0 errors.
+- `npm test` (Vitest, `pool: "forks"`) — **17/17 passing**, including:
+  - `POST /events/:id/tickets` → 201 (with + without email), 404, 409, and 400 (bad id / bad email / non-object body).
+  - **Concurrency / no-oversell regression:** 8 buyers race for 3 seats → exactly 3×201 and 5×409, `ticketsAvailable` ends at 0, and the ticket-row count equals the number of wins. This proves the `FOR UPDATE` row lock serializes reservations against real Postgres.
+- Confirmed tests clean up after themselves (tracked fixture events + cascaded tickets deleted in `afterAll`); a DB check afterwards shows only the seed's 3 events remain.
+
+**Key ideas**
+1. **Read-then-write is the classic race.** Two requests can both read "1 left" and both take it. Fix: run the check and the write in ONE transaction while holding an exclusive row lock (`SELECT ... FOR UPDATE`), so concurrent reservations for the same event are serialized *inside the database* — the single source of truth.
+2. **Optimistic locking is the alternative.** A guarded `updateMany({ where: { ticketsAvailable: { gt: 0 } } })` is simpler but needs a retry loop to produce the right status codes; the row lock gives us correct, immediate 404/409 with no retry. (Both are valid; the lock is cleaner here.)
+3. **Domain errors, HTTP mapping.** The repository throws typed errors (`EventNotFoundError`, `SoldOutError`); the route turns them into 404/409. The data layer stays free of HTTP concerns.
+4. **Concurrency only tests true against a real DB.** The lock lives in Postgres, so a mock can't prove it — these are deliberate integration tests.
+5. **App vs server split pays off again.** Because `createApp()` never opens a port, Supertest can drive every route in-process.
+
+**Files**
+- `src/modules/tickets/ticketTypes.ts` (new)
+- `src/modules/tickets/ticketRepository.ts` (new)
+- `src/modules/tickets/ticketRoutes.ts` (new)
+- `prisma/schema.prisma` (added `Ticket` model + relation)
+- `prisma/migrations/20261209212622_add_tickets/migration.sql` (new, generated)
+- `src/app.ts` (modified: mount tickets router + index entry)
+- `test/helpers.ts`, `test/app.test.ts`, `test/events.test.ts`, `test/tickets.test.ts` (new)
+- `vitest.config.ts` (new)
+- `package.json` (test scripts + vitest/supertest devDeps), `package-lock.json`

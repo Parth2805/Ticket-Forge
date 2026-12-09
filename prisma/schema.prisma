@@ -27,5 +27,18 @@ model Event {
   currency         String   @default("USD")
   status           String   @default("scheduled")
 
+  tickets          Ticket[]
+
   @@map("events")
+}
+
+model Ticket {
+  id         Int      @id @default(autoincrement())
+  eventId    Int
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  buyerEmail String?
+  createdAt  DateTime @default(now())
+
+  @@index([eventId])
+  @@map("tickets")
 }

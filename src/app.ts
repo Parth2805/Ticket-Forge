@@ -1,5 +1,6 @@
 import express, { Request, Response } from "express";
 import eventRoutes from "./modules/events/eventRoutes";
+import ticketRoutes from "./modules/tickets/ticketRoutes";
 
 /**
  * createApp builds the Express application WITHOUT opening a network port.
@@ -39,12 +40,19 @@ export function createApp() {
       version: "0.1.0",
       health: "/health",
       events: "/events",
+      reserveTicket: "POST /events/:id/tickets",
     });
   });
 
   // Mount the Events resource (see src/modules/events/). Every route on that
   // router is served under /events — e.g. GET /events and GET /events/:id.
   app.use("/events", eventRoutes);
+
+  // Mount the Tickets module (see src/modules/tickets/). It serves the
+  // sub-resource POST /events/:id/tickets. It is mounted at the app root (not
+  // under /events/:id) because a router's mount path can't cleanly forward a
+  // :id param to the route — so the full path lives on the route itself.
+  app.use(ticketRoutes);
 
   // 404 handler for anything that matched no route above.
   // We always return JSON with a consistent error shape so API consumers

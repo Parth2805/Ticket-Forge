@@ -1,0 +1,85 @@
+import { Router } from "express";
+import {
+  reserveTicket,
+  EventNotFoundError,
+  SoldOutError,
+} from "./ticketRepository";
+
+const router = Router();
+
+// A deliberately small email check. (A production app would use a validator
+// like zod/express-validator; this keeps the dependency surface minimal.)
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * POST /events/:id/tickets — reserve one ticket for an event.
+ *
+ * Status codes:
+ *   201 — reserved successfully (returns the Ticket)
+ *   400 — bad :id, a non-object body, or an invalid buyerEmail
+ *   404 — no such event
+ *   409 — event is sold out
+ *   500 — unexpected failure (database, etc.)
+ */
+router.post("/events/:id/tickets", async (req, res) => {
+  // Validate :id (Express hands it to us as a string).
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({
+      error: { code: "INVALID_ID", message: ":id must be a positive integer" },
+    });
+  }
+
+  // The body is OPTIONAL (anonymous reservations are allowed), but if present
+  // it must be a JSON object, and if it carries a buyerEmail that must be valid.
+  const body: unknown = req.body;
+  let buyerEmail: string | undefined;
+  if (body !== undefined && body !== null) {
+    if (typeof body !== "object" || Array.isArray(body)) {
+      return res.status(400).json({
+        error: { code: "INVALID_BODY", message: "Body must be a JSON object" },
+      });
+    }
+    const candidate = body as { buyerEmail?: unknown };
+    if (candidate.buyerEmail !== undefined) {
+      if (
+        typeof candidate.buyerEmail !== "string" ||
+        !EMAIL_RE.test(candidate.buyerEmail)
+      ) {
+        return res.status(400).json({
+          error: {
+            code: "INVALID_BUYER_EMAIL",
+            message: "buyerEmail must be a valid email address",
+          },
+        });
+      }
+      buyerEmail = candidate.buyerEmail;
+    }
+  }
+
+  try {
+    const result = await reserveTicket(id, buyerEmail);
+    return res.status(201).json({
+      data: {
+        ticket: result.ticket,
+        event: { id, ticketsAvailable: result.ticketsAvailable },
+      },
+    });
+  } catch (err) {
+    if (err instanceof EventNotFoundError) {
+      return res.status(404).json({
+        error: { code: "EVENT_NOT_FOUND", message: `No event with id ${id}` },
+      });
+    }
+    if (err instanceof SoldOutError) {
+      return res.status(409).json({
+        error: { code: "EVENT_SOLD_OUT", message: `Event ${id} is sold out` },
+      });
+    }
+    return res.status(500).json({
+      error: { code: "INTERNAL_ERROR", message: "Failed to reserve ticket" },
+    });
+  }
+});
+
+export default router;
