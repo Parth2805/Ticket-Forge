@@ -76,3 +76,49 @@ ideas learned, and the files involved. One entry per step, in order.
 - `src/modules/events/eventRepository.ts` (new)
 - `src/modules/events/eventRoutes.ts` (new)
 - `src/app.ts` (modified: import + mount + index)
+
+---
+
+## Step 2 — Live data (Prisma + Neon Postgres) ✅
+
+**What was built**
+- Added **Prisma** (`prisma` + `@prisma/client`, 5.22.0) and **`dotenv`** for runtime env loading.
+- `prisma/schema.prisma` — the single source of truth. `Event` model: `id`, `title`, `description`, `venue`, `city`, `date`, `capacity`, `ticketsAvailable`, `price`, `currency` (default `USD`), `status` (default `"scheduled"`), mapped to the `events` table. `datasource` reads `env("DATABASE_URL")`. `status` stays a plain `String` so the authoritative list of valid values lives in app code (`eventTypes.ts`).
+- Migration **`20261209210349_init`** created and applied to a live **Neon** Postgres.
+- `src/lib/prisma.ts` — a shared **PrismaClient singleton** so the whole app uses one connection pool; loads `.env` via `import "dotenv/config"`.
+- `src/modules/events/eventRepository.ts` — rewritten to be **async** and query Postgres through Prisma (`listEvents`, `getEventById`, optional `status` filter). The in-memory array is gone.
+- `src/modules/events/eventRoutes.ts` — handlers now `await` the repository, with proper **400 / 404 / 500** responses.
+- `prisma/seed.ts` — **idempotent** upsert of the 3 demo events; wired to `npm run db:seed` and `prisma.seed`.
+- `package.json` — new scripts `db:generate`, `db:migrate`, `db:push`, `db:seed`; new dependencies.
+- `.env.example` — documents `DATABASE_URL` (Neon/Supabase form). `.gitignore` — added `.env` (and `.neon`) so secrets stay out of git.
+
+**How it was verified**
+- `npm run db:migrate` — Prisma created `20261209210349_init` and applied it to live Neon (schema in place).
+- `npm run db:seed` — upserted the 3 events; re-running it is safe (no duplicates).
+- `npm run typecheck` — 0 errors.
+- Live end-to-end against real Postgres:
+  - `GET /health` → **200**
+  - `GET /events` → **200** `{data: [3 events], count: 3}`
+  - `GET /events/1` → **200** `{data: {...}}`
+  - `GET /events/999` → **404** `{error:{code:"EVENT_NOT_FOUND", ...}}`
+  - `GET /events/abc` → **400** `{error:{code:"INVALID_ID", ...}}`
+  - Zero server errors; no stray processes/ports after shutdown.
+- Confirmed `.env` / `.neon` are excluded from git; committed (11 files) & pushed to `main` (commit `b14f76b`); working tree clean.
+
+**Key ideas**
+1. **The repository boundary pays off.** Routes only ever call the repository — they don't know whether it's an array or a database. Swapping in-memory for Postgres meant changing the repository internals and just adding `await` in the routes. This is the payoff of Step 1's layering.
+2. **Prisma = schema → SQL + typed client.** `schema.prisma` is the source of truth; `prisma migrate` turns it into SQL and applies it (recorded in `prisma/migrations/`); `prisma generate` builds a typed client so column/field mistakes are caught at compile time.
+3. **Two ways Prisma sees the environment.** The **CLI** (`migrate`/`generate`/`seed`) auto-loads `.env`; the **runtime client** (the app, and the seed script) does NOT — so we add `import "dotenv/config"` wherever `PrismaClient` actually runs. Easy to forget; breaks with a blank `DATABASE_URL`.
+4. **Managed Postgres (Neon), no Docker.** The database lives in the cloud; the app connects via `DATABASE_URL` (pooler endpoint). The secret stays in the git-ignored `.env` — never in code or git.
+5. **Idempotent seeds.** Use `upsert` (not `create`) so re-running the seed updates rather than duplicates — you can seed any time, in any environment.
+6. **Real status codes against a real DB.** `400` bad id · `404` not found · `500` unexpected — the error shape stays consistent with Step 1.
+
+**Files**
+- `prisma/schema.prisma` (new)
+- `prisma/seed.ts` (new)
+- `prisma/migrations/20261209210349_init/migration.sql` (new, generated)
+- `prisma/migrations/migration_lock.toml` (new, generated)
+- `src/lib/prisma.ts` (new)
+- `src/modules/events/eventRepository.ts` (rewritten: async + Prisma)
+- `src/modules/events/eventRoutes.ts` (modified: `await` + 400/404/500)
+- `package.json` (scripts + deps), `.env.example` (updated), `.gitignore` (updated)
